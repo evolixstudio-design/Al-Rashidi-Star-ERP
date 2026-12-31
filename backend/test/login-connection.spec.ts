@@ -9,7 +9,7 @@ it('waits through a sleeping server before allowing a login request', async () =
     .mockRejectedValueOnce({ response: { status: 503 } }).mockResolvedValue({ data: [] });
   const retry = vi.fn();
   const ready = waitForLoginServer({ get } as any, new AbortController().signal, retry);
-  await vi.advanceTimersByTimeAsync(6000);
+  await vi.advanceTimersByTimeAsync(10000);
   await ready;
   expect(get).toHaveBeenCalledTimes(3);
   expect(get).toHaveBeenCalledWith('/users/public-owners', expect.objectContaining({ timeout: 12000 }));
@@ -23,7 +23,7 @@ it('stops retrying an unavailable server after a bounded wait', async () => {
   const result = waitForLoginServer({ get } as any, new AbortController().signal, vi.fn()).catch((error) => error);
   await vi.runAllTimersAsync();
   expect(await result).toBe(error);
-  expect(get).toHaveBeenCalledTimes(6);
+  expect(get).toHaveBeenCalledTimes(18);
 });
 
 it('does not retry a rejected request or continue after navigation', async () => {
@@ -44,7 +44,7 @@ it.each([
   for (const lang of ['en', 'hi'] as const) {
     const message = loginErrorMessage(error, lang, 'Wrong password');
     expect(message).not.toMatch(/3000|localhost|Wrong password/);
-    expect(message).toMatch(/connection|connection|internet/i);
+    expect(message).toMatch(/connection|internet/i);
   }
 });
 

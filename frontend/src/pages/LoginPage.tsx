@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTranslations } from '../hooks/useTranslations';
@@ -7,6 +7,7 @@ import api from '../services/api';
 import rashidiLogo from '../assets/rashidi-star-logo.jpg';
 import { ShieldCheck, UserCheck, Lock, Eye, EyeOff } from 'lucide-react';
 import { useLegalHelp } from '../context/LegalHelpContext';
+import { loginErrorMessage, waitForLoginServer } from '../utils/loginConnection';
 
 interface OwnerOption {
   id: number;
@@ -16,7 +17,7 @@ interface OwnerOption {
 
 export const LoginPage: React.FC = () => {
   const { login, user } = useAuth();
-  const { t } = useTranslations();
+  const { t, lang } = useTranslations();
   const { openFaq, openTerms, openPrivacy, openCookieSettings } = useLegalHelp();
   const navigate = useNavigate();
 
@@ -30,6 +31,10 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [isWakingServer, setIsWakingServer] = useState(false);
+  const loginAbort = useRef<AbortController | null>(null);
+
+  useEffect(() => () => loginAbort.current?.abort(), []);
 
   // If already logged in, redirect to home
   useEffect(() => {
@@ -45,7 +50,6 @@ export const LoginPage: React.FC = () => {
         const res = await api.get('/users/public-owners');
         if (res.data && res.data.length > 0) {
           setOwners(res.data);
-          setSelectedUsername(res.data[0].username);
         }
       } catch {
         // Fallback default owners are already set
@@ -56,6 +60,7 @@ export const LoginPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loginAbort.current) return;
     if (!password) {
       setErrorMsg(t.auth.passwordRequired);
       return;
@@ -63,24 +68,24 @@ export const LoginPage: React.FC = () => {
 
     setErrorMsg(null);
     setIsSubmitting(true);
+    setIsWakingServer(false);
+    const controller = new AbortController();
+    loginAbort.current = controller;
 
     try {
+      // Retry the public readiness check, never the password submission.
+      await waitForLoginServer(api, controller.signal, () => setIsWakingServer(true));
+      controller.signal.throwIfAborted();
       await login(selectedUsername, password);
       navigate('/', { replace: true });
-    } catch (err: any) {
-      let msg = err.response?.data?.message;
-      if (!msg) {
-        if (err.code === 'ECONNABORTED' || err.message?.toLowerCase().includes('timeout')) {
-          msg = 'Connection timeout. Backend server respond nahi kar raha. Kripya dobara try karein.';
-        } else if (err.code === 'ERR_NETWORK' || !err.response) {
-          msg = 'Backend server connect nahi ho pa raha (Offline). Kripya backend server (Port 3000) start karein.';
-        } else {
-          msg = t.auth.invalidCredentials;
-        }
-      }
-      setErrorMsg(Array.isArray(msg) ? msg.join(', ') : msg);
+    } catch (err: unknown) {
+      if (!controller.signal.aborted) setErrorMsg(loginErrorMessage(err, lang, t.auth.invalidCredentials));
     } finally {
-      setIsSubmitting(false);
+      loginAbort.current = null;
+      if (!controller.signal.aborted) {
+        setIsSubmitting(false);
+        setIsWakingServer(false);
+      }
     }
   };
 
@@ -125,11 +130,17 @@ export const LoginPage: React.FC = () => {
 
         {/* Error Alert */}
         {errorMsg && (
-          <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-800 text-xs font-medium flex items-start gap-2">
+          <div role="alert" className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-800 text-xs font-medium flex items-start gap-2">
             <span className="text-sm leading-none">⚠️</span>
             <span>{errorMsg}</span>
           </div>
         )}
+
+        {isSubmitting && <p role="status" aria-live="polite" className="mb-4 p-3 rounded-lg bg-sky-50 border border-sky-200 text-sky-900 text-xs">
+          {isWakingServer
+            ? lang === 'hi' ? 'Server start ho raha hai. Isme lagbhag ek minute lag sakta hai. Login apne aap continue hoga.' : 'The server is waking up. This can take about a minute. Login will continue automatically.'
+            : lang === 'hi' ? 'Secure connection check ho raha hai. Kripya intezar karein…' : 'Checking the secure connection. Please wait…'}
+        </p>}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Quick Owner Selector Cards */}
@@ -146,6 +157,7 @@ export const LoginPage: React.FC = () => {
                       <button
                         key={owner.username}
                         type="button"
+                        disabled={isSubmitting}
                         onClick={() => {
                           setSelectedUsername(owner.username);
                           setErrorMsg(null);
@@ -182,6 +194,7 @@ export const LoginPage: React.FC = () => {
                 </div>
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => {
                     setIsManualEntry(true);
                     setSelectedUsername('');
@@ -195,6 +208,7 @@ export const LoginPage: React.FC = () => {
               <div className="space-y-3">
                 <input
                   id="login-username"
+                  disabled={isSubmitting}
                   type="text"
                   value={selectedUsername}
                   onChange={(e) => setSelectedUsername(e.target.value)}
@@ -204,6 +218,7 @@ export const LoginPage: React.FC = () => {
                 />
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => {
                     setIsManualEntry(false);
                     setSelectedUsername(owners.length > 0 ? owners[0].username : 'owner1');
@@ -230,6 +245,7 @@ export const LoginPage: React.FC = () => {
               </div>
               <input
                 id="login-password"
+                disabled={isSubmitting}
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
