@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslations } from '../hooks/useTranslations';
 import api from '../services/api';
+import { useDebouncedRequest } from '../hooks/useDebouncedRequest';
 import {
   PackagePlus,
   Plus,
@@ -203,21 +204,19 @@ export const PurchasesPage: React.FC = () => {
   }, [fetchData]);
 
   // Product Autocomplete Search
-  useEffect(() => {
-    if (!articleQuery.trim() || selectedProduct) {
+  const loadProductSuggestions = useCallback(async (signal: AbortSignal) => {
+    if (!articleQuery.trim() || selectedProduct || !showWizard) {
       setProductSuggestions([]);
       return;
     }
-    const timer = setTimeout(async () => {
-      try {
-        const res = await api.get(`/products?search=${encodeURIComponent(articleQuery.trim())}`);
-        setProductSuggestions(res.data.slice(0, 6));
-      } catch (err) {
-        console.error('Failed to query products', err);
-      }
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [articleQuery, selectedProduct]);
+    try {
+      const res = await api.get('/products', { params: { search: articleQuery.trim(), limit: 6 }, signal });
+      if (!signal.aborted) setProductSuggestions(res.data);
+    } catch (err) {
+      if (!signal.aborted) console.error('Failed to query products', err);
+    }
+  }, [articleQuery, selectedProduct, showWizard]);
+  useDebouncedRequest(loadProductSuggestions);
 
   /* ── Reset Wizard ── */
   const resetWizard = () => {
@@ -959,6 +958,7 @@ export const PurchasesPage: React.FC = () => {
                           onChange={(e) => {
                             setArticleQuery(e.target.value);
                             setSelectedProduct(null);
+                            setProductSuggestions([]);
                           }}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import api from '../services/api';
+import { useDebouncedRequest } from '../hooks/useDebouncedRequest';
 import {
   Receipt,
   Plus,
@@ -98,7 +99,7 @@ export const ExpensesPage: React.FC = () => {
   };
 
   /* ── Data Fetching ── */
-  const fetchExpenses = useCallback(async () => {
+  const loadExpenses = useCallback(async (signal: AbortSignal) => {
     try {
       setLoading(true);
       const params: any = {};
@@ -107,15 +108,18 @@ export const ExpensesPage: React.FC = () => {
       if (toDate) params.to = toDate;
       if (search.trim()) params.search = search.trim();
 
-      const res = await api.get('/expenses', { params });
-      setExpenses(res.data);
+      const res = await api.get('/expenses', { params, signal });
+      if (!signal.aborted) setExpenses(res.data);
     } catch (err) {
-      console.error('Failed to load expenses', err);
-      showToast('Failed to load expenses', 'error');
+      if (!signal.aborted) {
+        console.error('Failed to load expenses', err);
+        showToast('Failed to load expenses', 'error');
+      }
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [selectedCategory, fromDate, toDate, search]);
+  const fetchExpenses = useDebouncedRequest(loadExpenses);
 
   const fetchCategories = useCallback(async () => {
     try {
@@ -131,13 +135,6 @@ export const ExpensesPage: React.FC = () => {
   useEffect(() => {
     fetchCategories();
   }, [fetchCategories]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchExpenses();
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [fetchExpenses]);
 
   /* ── Modal Opening Handlers ── */
   const openCreateModal = () => {

@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import api from '../../services/api';
 import { Package } from 'lucide-react';
 import ProductImagePreview from './ProductImagePreview';
+import { limitImageRequests } from '../../utils/limitImageRequests';
 
 interface ProductThumbnailProps {
   productId: number;
@@ -30,41 +31,53 @@ const ProductThumbnail: React.FC<ProductThumbnailProps> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<boolean>(false);
   const [showPreview, setShowPreview] = useState<boolean>(false);
+  const container = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let objectUrl: string | null = null;
-    let isMounted = true;
+    const controller = new AbortController();
+    setImageUrl(null);
+    setError(false);
+    setLoading(false);
+    if (!hasImage || !productId || !container.current) return;
 
     const fetchImage = async () => {
-      if (!hasImage || !productId) return;
-
       setLoading(true);
       setError(false);
       try {
-        const response = await api.get(`/products/${productId}/image`, {
+        const response = await limitImageRequests(() => api.get(`/products/${productId}/image`, {
           responseType: 'blob',
-          params: { v: imageUpdatedAt ? new Date(imageUpdatedAt).getTime() : Date.now() },
-        });
+          params: { v: imageUpdatedAt ? new Date(imageUpdatedAt).getTime() : undefined },
+          signal: controller.signal,
+        }), controller.signal);
 
-        if (isMounted) {
+        if (!controller.signal.aborted) {
           objectUrl = URL.createObjectURL(response.data);
           setImageUrl(objectUrl);
         }
-      } catch (err) {
-        if (isMounted) {
+      } catch {
+        if (!controller.signal.aborted) {
           setError(true);
         }
       } finally {
-        if (isMounted) {
+        if (!controller.signal.aborted) {
           setLoading(false);
         }
       }
     };
 
-    fetchImage();
+    const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        observer?.disconnect();
+        void fetchImage();
+      }
+    }, { rootMargin: '100px' });
+    if (observer) observer.observe(container.current);
+    else void fetchImage();
 
     return () => {
-      isMounted = false;
+      observer?.disconnect();
+      controller.abort();
       if (objectUrl) {
         URL.revokeObjectURL(objectUrl);
       }
@@ -91,6 +104,7 @@ const ProductThumbnail: React.FC<ProductThumbnailProps> = ({
   return (
     <>
       <div
+        ref={container}
         className={`flex items-center justify-center bg-gray-100 rounded overflow-hidden flex-shrink-0 cursor-pointer ${sizeClasses[size]} ${className}`}
         onClick={handleClick}
         title={hasImage && !disablePreview ? 'Click to preview' : undefined}
@@ -104,6 +118,8 @@ const ProductThumbnail: React.FC<ProductThumbnailProps> = ({
             src={imageUrl}
             alt={productName || articleNumber}
             className="w-full h-full object-cover"
+            loading="lazy"
+            decoding="async"
           />
         )}
       </div>

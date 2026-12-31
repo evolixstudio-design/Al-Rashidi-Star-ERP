@@ -35,11 +35,13 @@ export class ProductsController {
     @Query('search') search?: string,
     @Query('categoryId') categoryId?: string,
     @Query('lowStock') lowStock?: string,
+    @Query('limit') limit?: string,
   ) {
     return this.productsService.findAll({
       search,
       categoryId: categoryId ? parseInt(categoryId, 10) : undefined,
       lowStock: lowStock === 'true',
+      limit: limit === undefined ? undefined : Number(limit),
     });
   }
 

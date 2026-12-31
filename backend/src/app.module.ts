@@ -57,8 +57,8 @@ import { SalesReturnsModule } from './modules/sales-returns/sales-returns.module
         return {
           type: 'postgres',
           extra: {
-            max: 25,
-            min: 3,
+            max: 8, // Leave room within Aiven Free's 20 connections for rolling deploys and backups.
+            min: 1,
             idleTimeoutMillis: 30000,
             connectionTimeoutMillis: 10000,
           },

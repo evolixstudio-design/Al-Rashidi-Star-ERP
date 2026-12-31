@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Like, ILike, DataSource } from 'typeorm';
+import { Repository, DataSource } from 'typeorm';
 import sharp from 'sharp';
 import { Product } from '../../database/entities/product.entity.js';
 import { Category } from '../../database/entities/category.entity.js';
@@ -213,7 +213,10 @@ export class ProductsService implements OnModuleInit {
     }
   }
 
-  async findAll(query?: { search?: string; categoryId?: number; lowStock?: boolean }) {
+  async findAll(query?: { search?: string; categoryId?: number; lowStock?: boolean; limit?: number }) {
+    if (query?.limit !== undefined && (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > 100)) {
+      throw new BadRequestException('Product search limit must be an integer between 1 and 100.');
+    }
     const qb = this.productRepo
       .createQueryBuilder('product')
       .leftJoinAndSelect('product.category', 'category')
@@ -235,6 +238,7 @@ export class ProductsService implements OnModuleInit {
       qb.andWhere('product.currentStockPcs <= product.reorderLevelPcs');
     }
 
+    if (query?.limit !== undefined) qb.limit(query.limit);
     const items = await qb.getMany();
 
     return items.map((item) => this.formatProduct(item));

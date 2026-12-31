@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Supplier } from '../../database/entities/supplier.entity.js';
+import { PurchaseReceipt } from '../../database/entities/purchase-receipt.entity.js';
 import { AuditService } from '../audit/audit.service.js';
 
 export class CreateSupplierDto {
@@ -39,11 +40,19 @@ export class SuppliersService {
   ) {}
 
   async findAll() {
-    const suppliers = await this.supplierRepo
+    const { entities: suppliers, raw } = await this.supplierRepo
       .createQueryBuilder('supplier')
-      .leftJoinAndSelect('supplier.purchases', 'purchases')
+      .leftJoin(
+        (qb) => qb.select('purchase.supplierId', 'supplierId')
+          .addSelect('COUNT(*)', 'shipmentCount')
+          .from(PurchaseReceipt, 'purchase')
+          .groupBy('purchase.supplierId'),
+        'shipments', 'shipments."supplierId" = supplier.id',
+      )
+      .addSelect('COALESCE(shipments."shipmentCount", 0)', 'shipmentCount')
       .orderBy('supplier.name', 'ASC')
-      .getMany();
+      .getRawAndEntities();
+    const shipmentCounts = new Map(raw.map((row) => [row.supplier_id, Number(row.shipmentCount)]));
 
     return suppliers.map((s) => ({
       id: s.id,
@@ -54,7 +63,7 @@ export class SuppliersService {
       address: s.address,
       totalPayable: Number(s.totalPayable || 0),
       isActive: s.isActive,
-      shipmentCount: s.purchases?.length || 0,
+      shipmentCount: shipmentCounts.get(s.id) || 0,
       createdAt: s.createdAt,
     }));
   }

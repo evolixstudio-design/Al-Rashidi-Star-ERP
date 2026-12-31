@@ -1,5 +1,6 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import api from '../services/api';
+import { useDebouncedRequest } from '../hooks/useDebouncedRequest';
 import {
   History,
   ShieldCheck,
@@ -39,7 +40,7 @@ export const AuditPage: React.FC = () => {
   const [activePreset, setActivePreset] = useState<'today' | 'thisWeek' | 'thisMonth' | 'all'>('all');
   const [selectedLog, setSelectedLog] = useState<AuditItem | null>(null);
 
-  const fetchLogs = useCallback(async () => {
+  const loadLogs = useCallback(async (signal: AbortSignal) => {
     try {
       setLoading(true);
       const params: any = { limit: 100 };
@@ -50,7 +51,8 @@ export const AuditPage: React.FC = () => {
       if (fromDate) params.from = fromDate;
       if (toDate) params.to = toDate;
 
-      const res = await api.get('/audit', { params });
+      const res = await api.get('/audit', { params, signal });
+      if (signal.aborted) return;
       if (res.data?.items) {
         setLogs(res.data.items);
         setTotal(res.data.total || res.data.items.length);
@@ -59,18 +61,13 @@ export const AuditPage: React.FC = () => {
         setTotal(res.data.length);
       }
     } catch (err) {
-      console.error('Failed to load audit logs', err);
+      if (!signal.aborted) console.error('Failed to load audit logs', err);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [search, selectedModule, selectedAction, selectedOwner, fromDate, toDate]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchLogs();
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [fetchLogs]);
+  const fetchLogs = useDebouncedRequest(loadLogs);
 
   const applyPreset = (preset: 'today' | 'thisWeek' | 'thisMonth' | 'all') => {
     setActivePreset(preset);

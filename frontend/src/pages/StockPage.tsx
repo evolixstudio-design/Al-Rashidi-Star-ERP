@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useTranslations } from '../hooks/useTranslations';
+import { useDebouncedRequest } from '../hooks/useDebouncedRequest';
 import api from '../services/api';
 import { translateEnglishToArabic } from '../utils/translate';
 import {
@@ -96,20 +97,22 @@ export const StockPage: React.FC = () => {
   const [toast, setToast] = useState('');
 
   /* ── Data fetching ── */
-  const fetchProducts = useCallback(async () => {
+  const loadProducts = useCallback(async (signal: AbortSignal) => {
+    setLoading(true);
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set('search', search.trim());
       if (categoryFilter) params.set('categoryId', categoryFilter);
       if (lowStockFilter) params.set('lowStock', 'true');
-      const res = await api.get(`/products?${params.toString()}`);
-      setProducts(res.data);
+      const res = await api.get(`/products?${params.toString()}`, { signal });
+      if (!signal.aborted) setProducts(res.data);
     } catch (err) {
-      console.error('Failed to load products', err);
+      if (!signal.aborted) console.error('Failed to load products', err);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [search, categoryFilter, lowStockFilter]);
+  const fetchProducts = useDebouncedRequest(loadProducts);
 
   const handleDeleteProduct = async (product: ProductItem) => {
     if (
@@ -141,14 +144,6 @@ export const StockPage: React.FC = () => {
   useEffect(() => {
     fetchCategories();
   }, [fetchCategories]);
-
-  useEffect(() => {
-    const debounce = setTimeout(() => {
-      setLoading(true);
-      fetchProducts();
-    }, 300);
-    return () => clearTimeout(debounce);
-  }, [fetchProducts]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -324,7 +319,8 @@ export const StockPage: React.FC = () => {
       </div>
 
       {/* Products Table (Desktop) */}
-      <div className="hidden md:block bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden">
+      {loading && products.length > 0 && <p role="status" className="text-xs text-slate-500">{t.common.loading}</p>}
+      <div aria-busy={loading} className="hidden md:block bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs min-w-[850px]">
             <thead>
@@ -341,7 +337,7 @@ export const StockPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 text-slate-800 font-medium">
-              {loading ? (
+              {loading && products.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-10 text-center text-slate-500">
                     {t.common.loading}
@@ -440,7 +436,7 @@ export const StockPage: React.FC = () => {
 
       {/* Mobile Products Card List */}
       <div className="md:hidden space-y-4">
-        {loading ? (
+        {loading && products.length === 0 ? (
           <div className="text-center py-10 text-slate-500 font-medium">{t.common.loading}</div>
         ) : products.length === 0 ? (
           <div className="text-center py-10 text-slate-500 bg-white rounded-xl shadow-sm border border-slate-200">
