@@ -10,6 +10,9 @@
   NODE_VERSION = "20"
   NPM_FLAGS = "--legacy-peer-deps"
 
+[functions]
+  directory = "netlify/functions"
+
 # Single Page Application (SPA) routing
 [[redirects]]
   from = "/*"
